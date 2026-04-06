@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Казино Бойково</title>
+    <style>
+      body {
+        font-family: Arial;
+        background: #111;
+        color: #0f0;
+        text-align: center;
+        margin: 0;
+        padding: 10px;
+      }
+      input,
+      button,
+      select {
+        margin: 4px;
+        padding: 6px 12px;
+        font-size: 15px;
+      }
+      h2 {
+        margin: 10px 0 6px;
+      }
+      .game {
+        border: 1px solid #0f0;
+        padding: 10px;
+        margin: 10px auto;
+        max-width: 420px;
+        border-radius: 6px;
+      }
+      #log {
+        height: 140px;
+        overflow: auto;
+        border: 1px solid #0f0;
+        margin: 8px auto;
+        max-width: 400px;
+        text-align: left;
+        padding: 6px;
+        font-size: 13px;
+      }
+      #slotScreen {
+        font-size: 26px;
+        letter-spacing: 4px;
+        line-height: 1.3;
+      }
+      #diceScreen {
+        font-size: 34px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>🎰 Казино Бойково</h1>
+
+    <label
+      >Твой Telegram ID: <input id="uid" type="number" placeholder="123456"
+    /></label>
+    <button onclick="updateBalanceDisplay()">🔄 Баланс</button>
+    <span id="balLabel" style="margin-left: 10px; font-weight: bold"></span>
+
+    <!-- ============== РУЛЕТКА ============== -->
+    <div class="game">
+      <h2>🎯 Рулетка</h2>
+      <label>Ставка: <input id="bet" type="number" min="1" value="10" /></label>
+      <select id="betType">
+        <option value="red">🔴 Красное</option>
+        <option value="black">⚫ Чёрное</option>
+        <option value="even">Чётное</option>
+        <option value="odd">Нечётное</option>
+      </select>
+      <button onclick="spin()">Крутить!</button>
+    </div>
+
+    <!-- ============== СЛОТ 3×3 ============== -->
+    <div class="game">
+      <h2>🎰 Слот 3×3</h2>
+      <label
+        >Ставка: <input id="slotBet" type="number" min="1" value="5"
+      /></label>
+      <button onclick="slotSpin()">Крутить барабаны!</button>
+      <pre id="slotScreen">
+🍒 🍒 🍒
+🍒 🍒 🍒
+🍒 🍒 🍒</pre
+      >
+      <div id="slotWin"></div>
+    </div>
+
+    <!-- ============== КОСТИ ============== -->
+    <div class="game">
+      <h2>🎲 Кости (over/under 7)</h2>
+      <label
+        >Ставка: <input id="diceBet" type="number" min="1" value="5"
+      /></label>
+      <select id="diceType">
+        <option value="under">Меньше 7</option>
+        <option value="seven">Ровно 7</option>
+        <option value="over">Больше 7</option>
+      </select>
+      <button onclick="diceRoll()">Бросить!</button>
+      <div id="diceScreen">🎲 🎲</div>
+      <div id="diceWin"></div>
+    </div>
+
+    <!-- ============== ЛОГ ============== -->
+    <div id="log"></div>
+
+    <script>
+      /* ----------  Supabase config  ---------- */
+      const SUPABASE_URL = "https://mvyfmlysjxtzyzryyapo.supabase.co";
+      const SUPABASE_ANON =
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im12eWZtbHlzanh0enl6cnl5YXBvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzAzOTY5ODUsImV4cCI6MjA4NTk3Mjk4NX0.WdMfVCiaWN3UjzqmFcS8QEm3fmAMjnsB30tdkZdEl8o";
+      const OWNER_ID = 6180112917; // твой Telegram ID
+
+      async function supabase(method, table, params = {}, body = null) {
+        const qs = new URLSearchParams(params).toString();
+        const url = `${SUPABASE_URL}/rest/v1/${table}${qs ? "?" + qs : ""}`;
+        const r = await fetch(url, {
+          method,
+          headers: {
+            apikey: SUPABASE_ANON,
+            Authorization: "Bearer " + SUPABASE_ANON,
+            "Content-Type": "application/json",
+            Prefer: "return=representation",
+          },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        if (!r.ok) {
+          const t = await r.text();
+          throw `Supabase ${r.status} ${t}`;
+        }
+        return r.json();
+      }
+      async function getBalance(uid) {
+        const rows = await supabase("GET", "users", {
+          user_id: `eq.${uid}`,
+          select: "balance",
+        });
+        return rows.length ? rows[0].balance : 0;
+      }
+      async function patchBalance(uid, delta) {
+        const rows = await supabase("GET", "users", {
+          user_id: `eq.${uid}`,
+          select: "balance",
+        });
+        const newVal = (rows[0]?.balance ?? 0) + delta;
+        await supabase(
+          "PATCH",
+          "users",
+          { user_id: `eq.${uid}` },
+          { balance: newVal },
+        );
+      }
+      function log(txt) {
+        const d = document.getElementById("log");
+        d.prepend(txt + "\n");
+      }
+      async function updateBalanceDisplay() {
+        const uid = Number(document.getElementById("uid").value);
+        if (!uid) {
+          document.getElementById("balLabel").textContent = "";
+          return;
+        }
+        const b = await getBalance(uid);
+        document.getElementById("balLabel").textContent = `💰 ${b} коинов`;
+      }
+
+      /* ----------  рулетка (уже была)  ---------- */
+      async function spin() {
+        const uid = Number(document.getElementById("uid").value);
+        const bet = Number(document.getElementById("bet").value);
+        const type = document.getElementById("betType").value;
+        if (!uid) {
+          alert("Введи ID");
+          return;
+        }
+        if (bet <= 0) {
+          alert("Ставка>0");
+          return;
+        }
+        const bal = await getBalance(uid);
+        if (bal < bet) {
+          alert("Недостаточно коинов");
+          return;
+        }
+        await patchBalance(uid, -bet);
+        await patchBalance(OWNER_ID, bet);
+        const num = Math.floor(Math.random() * 37);
+        const redNums = [
+          1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36,
+        ];
+        const isRed = redNums.includes(num);
+        const isEven = num % 2 === 0 && num !== 0;
+        let win = 0;
+        if (
+          (type === "red" && isRed) ||
+          (type === "black" && !isRed && num !== 0) ||
+          (type === "even" && isEven) ||
+          (type === "odd" && !isEven && num !== 0)
+        )
+          win = bet * 2;
+        if (win > 0) {
+          await patchBalance(uid, win);
+          await patchBalance(OWNER_ID, -win);
+          log(`✅ ${uid} рулетка +${win}`);
+        } else log(`❌ ${uid} рулетка проиграл ${bet}`);
+        updateBalanceDisplay();
+      }
+
+      /* ----------  слот 3×3  ---------- */
+      const REELS = [
+        ["🍒", "🔔", "🍋", "🍊", "BAR", "7️⃣"],
+        ["🍒", "🔔", "🍋", "🍊", "BAR", "7️⃣"],
+        ["🍒", "🔔", "🍋", "🍊", "BAR", "7️⃣"],
+      ];
+      function randSymb(r) {
+        return r[Math.floor(Math.random() * r.length)];
+      }
+      function countSymb(grid, s) {
+        return grid.flat().filter((x) => x === s).length;
+      }
+      function slotPrize(grid, bet) {
+        const s7 = countSymb(grid, "7️⃣"),
+          sB = countSymb(grid, "BAR"),
+          sC = countSymb(grid, "🍒"),
+          sBe = countSymb(grid, "🔔");
+        if (s7 >= 3) return bet * 25;
+        if (sB >= 3) return bet * 10;
+        if (sC >= 3) return bet * 5;
+        if (sBe >= 3) return bet * 3;
+        if (s7 || sB || sC || sBe) return bet * 2;
+        return 0;
+      }
+      async function slotSpin() {
+        const uid = Number(document.getElementById("uid").value);
+        const bet = Number(document.getElementById("slotBet").value);
+        if (!uid) {
+          alert("Введи ID");
+          return;
+        }
+        if (bet <= 0) {
+          alert("Ставка>0");
+          return;
+        }
+        const bal = await getBalance(uid);
+        if (bal < bet) {
+          alert("Недостаточно коинов");
+          return;
+        }
+        await patchBalance(uid, -bet);
+        await patchBalance(OWNER_ID, bet);
+        const grid = [
+          [randSymb(REELS[0]), randSymb(REELS[1]), randSymb(REELS[2])],
+          [randSymb(REELS[0]), randSymb(REELS[1]), randSymb(REELS[2])],
+          [randSymb(REELS[0]), randSymb(REELS[1]), randSymb(REELS[2])],
+        ];
+        const scr = grid.map((r) => r.join(" ")).join("\n");
+        document.getElementById("slotScreen").textContent = scr;
+        const win = slotPrize(grid, bet);
+        if (win > 0) {
+          await patchBalance(uid, win);
+          await patchBalance(OWNER_ID, -win);
+          log(`✅ ${uid} слот +${win}`);
+        } else log(`❌ ${uid} слот проиграл ${bet}`);
+        document.getElementById("slotWin").textContent = win
+          ? `💰 Выигрыш ${win}`
+          : "Нет совпадений";
+        updateBalanceDisplay();
+      }
+
+      /* ----------  кости over/under/seven  ---------- */
+      async function diceRoll() {
+        const uid = Number(document.getElementById("uid").value);
+        const bet = Number(document.getElementById("diceBet").value);
+        const type = document.getElementById("diceType").value;
+        if (!uid) {
+          alert("Введи ID");
+          return;
+        }
+        if (bet <= 0) {
+          alert("Ставка>0");
+          return;
+        }
+        const bal = await getBalance(uid);
+        if (bal < bet) {
+          alert("Недостаточно коинов");
+          return;
+        }
+        await patchBalance(uid, -bet);
+        await patchBalance(OWNER_ID, bet);
+        const d1 = Math.floor(Math.random() * 6) + 1,
+          d2 = Math.floor(Math.random() * 6) + 1,
+          sum = d1 + d2;
+        document.getElementById("diceScreen").textContent =
+          `🎲${d1} 🎲${d2} = ${sum}`;
+        let win = 0;
+        if ((type === "under" && sum < 7) || (type === "over" && sum > 7))
+          win = bet * 2;
+        if (type === "seven" && sum === 7) win = bet * 5;
+        if (win > 0) {
+          await patchBalance(uid, win);
+          await patchBalance(OWNER_ID, -win);
+          log(`✅ ${uid} кости +${win}`);
+        } else log(`❌ ${uid} кости проиграл ${bet}`);
+        document.getElementById("diceWin").textContent = win
+          ? `💰 Выигрыш ${win}`
+          : "Проигрыш";
+        updateBalanceDisplay();
+      }
+    </script>
+  </body>
+</html>
